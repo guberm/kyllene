@@ -1156,6 +1156,7 @@ fun SessionsSidebar(
                             swipeRight = pinSwipe,
                             swipeLeft = archiveSwipe,
                             showSnippets = true,
+                            originOf = originOf,
                             statuses = statuses,
                             drafts = drafts,
                             focus = searchList,
