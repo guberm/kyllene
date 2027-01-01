@@ -1690,34 +1690,48 @@ class SessionsViewModel(
                         return@collectLatest
                     }
                     _state.update { it.copy(searching = true) }
-                    // The gateway's search covers ids and message text; titles are also matched here across the
-                    // whole stored list, so a title is found even on a gateway whose search doesn't look at them.
-                    val (result, titleHits) = coroutineScope {
-                        val hits = async { api.search(url, q, profile = profile) }
-                        val titles = async { api.searchTitles(url, q, profile = profile) }
-                        val found = hits.await()
-                        val matches = when (val titled = titles.await()) {
-                            is ApiResult.Success -> titled.value
-                            else -> emptyList()
-                        }
-                        found to matches
-                    }
-                    _state.update {
-                        when (result) {
-                            is ApiResult.Success -> it.copy(
-                                searchResults = (result.value + titleHits + titleMatches(q, result.value + titleHits))
-                                    .distinctBy { row -> row.id },
-                                searchedFor = q,
-                                searching = false,
-                            )
-                            else -> it.copy(
+                    // Show the gateway's own hits at once; the title lookup reads the whole stored list and can be
+                    // slow on a large gateway, so it runs after them and merges in when it arrives.
+                    val found = api.search(url, q, profile = profile)
+                    if (found !is ApiResult.Success) {
+                        _state.update {
+                            it.copy(
+>>>>>>> bbebc3a4 (Chats: show gateway search hits before the whole-list title lookup)
                                 searchResults = emptyList(),
                                 searchedFor = q,
                                 searching = false,
-                                message = result.errorMessage.verbatim(),
-                                sessionExpired = result.isExpired,
+                                message = found.errorMessage.verbatim(),
+                                sessionExpired = found.isExpired,
                             )
                         }
+                        return@collectLatest
+                    }
+                    val hits = found.value
+                    _state.update {
+                        it.copy(
+                            searchResults = (hits + titleMatches(q, hits)).distinctBy { row -> row.id },
+                            searchedFor = q,
+                            searching = false,
+                        )
+                    }
+                    // The gateway's search covers ids and message text; titles are also matched here across the
+                    // whole stored list, so a title is found even on a gateway whose search doesn't look at them.
+                    val titleHits = try {
+                        when (val titled = api.searchTitles(url, q, profile = profile)) {
+                            is ApiResult.Success -> titled.value
+                            else -> emptyList()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    _state.update {
+                        if (it.searchedFor != q) it else it.copy(
+                            searchResults = (hits + titleHits + titleMatches(q, hits + titleHits))
+                                .distinctBy { row -> row.id },
+                            searchedFor = q,
+                        )
                     }
                 }
         }

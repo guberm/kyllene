@@ -2321,6 +2321,39 @@ class SessionsViewModelTest {
     }
 
     @Test
+    fun theGatewayHitsShowBeforeTheWholeListTitleLookupFinishes() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val vm = viewModel(
+            rows = """{"id":"a","title":"Alpha"}""",
+            total = 101,
+            searchBody = """{"results":[{"id":"hit","title":"Unrelated","snippet":"message hit"}]}""",
+            listPage = { archived, offset, _ ->
+                when {
+                    archived == "include" && offset == 0 -> {
+                        gate.await()
+                        """{"sessions":[{"id":"old","title":"Release notes"}],"total":101}"""
+                    }
+                    else -> """{"sessions":[{"id":"a","title":"Alpha"}],"total":1}"""
+                }
+            },
+        )
+        vm.bind(gateway)
+        runCurrent()
+
+        vm.query.edit { append("release") }
+        Snapshot.sendApplyNotifications()
+        advanceTimeBy(400)
+        runCurrent()
+
+        // The gateway's hit is on screen while the slow whole-list title lookup is still waiting.
+        assertEquals(listOf("hit"), vm.state.value.searchResults?.map { it.id })
+
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("hit", "old"), vm.state.value.searchResults?.map { it.id })
+    }
+
+    @Test
     fun cachedRecentWithOnlyEmptyUntitledRowsStaysLoadingThenShowsErrorOffline() = runTest(dispatcher) {
         val cache = OfflineCache(InMemoryOfflineDao(), PlainSealer, EmptyCoroutineContext) { 7_000L }
         cache.saveList(
