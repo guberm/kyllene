@@ -1696,7 +1696,6 @@ class SessionsViewModel(
                     if (found !is ApiResult.Success) {
                         _state.update {
                             it.copy(
->>>>>>> bbebc3a4 (Chats: show gateway search hits before the whole-list title lookup)
                                 searchResults = emptyList(),
                                 searchedFor = q,
                                 searching = false,

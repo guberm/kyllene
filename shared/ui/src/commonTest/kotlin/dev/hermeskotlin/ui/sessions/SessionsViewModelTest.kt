@@ -2323,16 +2323,16 @@ class SessionsViewModelTest {
     @Test
     fun theGatewayHitsShowBeforeTheWholeListTitleLookupFinishes() = runTest(dispatcher) {
         val gate = CompletableDeferred<Unit>()
+        var blocking = false
         val vm = viewModel(
             rows = """{"id":"a","title":"Alpha"}""",
             total = 101,
             searchBody = """{"results":[{"id":"hit","title":"Unrelated","snippet":"message hit"}]}""",
+            beforeList = { if (blocking) gate.await() },
             listPage = { archived, offset, _ ->
                 when {
-                    archived == "include" && offset == 0 -> {
-                        gate.await()
+                    archived == "include" && offset == 0 ->
                         """{"sessions":[{"id":"old","title":"Release notes"}],"total":101}"""
-                    }
                     else -> """{"sessions":[{"id":"a","title":"Alpha"}],"total":1}"""
                 }
             },
@@ -2340,6 +2340,7 @@ class SessionsViewModelTest {
         vm.bind(gateway)
         runCurrent()
 
+        blocking = true
         vm.query.edit { append("release") }
         Snapshot.sendApplyNotifications()
         advanceTimeBy(400)
