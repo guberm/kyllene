@@ -118,8 +118,6 @@ class SessionsViewModelTest {
         listMinMessages: MutableList<String?> = mutableListOf(),
         /** The `limit` of each `/api/sessions` read, in order. */
         listLimits: MutableList<Int> = mutableListOf(),
-        /** The `/api/sessions/search` results JSON, when a test exercises search. */
-        searchRows: String = "",
         /** Optional hook run before answering DELETE/PATCH requests, for simulating slow batches. */
         beforeMutate: suspend () -> Unit = {},
         /** Optional hook run before answering `/api/sessions` GET requests, for simulating slow refreshes. */
@@ -159,10 +157,9 @@ class SessionsViewModelTest {
                     )
                 }
                 request.url.encodedPath == "/api/sessions/search" -> {
-                    respond("""{"results":[$searchRows]}""", HttpStatusCode.OK, json)
+                    respond(searchBody, HttpStatusCode.OK, json)
                 }
                 request.url.encodedPath == "/api/auth/ws-ticket" -> respond("""{"ticket":"T","ttl_seconds":30}""", HttpStatusCode.OK, json)
-                request.url.encodedPath == "/api/sessions/search" -> respond(searchBody, HttpStatusCode.OK, json)
                 request.url.encodedPath.startsWith("/api/profiles") ->
                     if (profilesFail()) respond("", HttpStatusCode.ServiceUnavailable)
                     else respond("""{"profiles":[{"name":"default","is_default":true}],"current":"default"}""", HttpStatusCode.OK, json)
@@ -2264,7 +2261,7 @@ class SessionsViewModelTest {
                     """{"sessions":[{"id":"orphan","message_count":0},{"id":"real","title":"Real chat","message_count":2}],"total":2}"""
                 }
             },
-            searchRows = """{"id":"orphan","message_count":0}""",
+            searchBody = """{"results":[{"id":"orphan","message_count":0}]}""",
         )
 
         // While offline, pre-upgrade cached empty untitled rows are filtered out of Recent.
@@ -2298,7 +2295,7 @@ class SessionsViewModelTest {
         val vm = viewModel(
             rows = """{"id":"a","title":"Alpha"}""",
             total = 101,
-            searchRows = """{"id":"hit","title":"Unrelated","snippet":"message hit"}""",
+            searchBody = """{"results":[{"id":"hit","title":"Unrelated","snippet":"message hit"}]}""",
             listRequests = reads,
             listPage = { archived, offset, _ ->
                 when {
