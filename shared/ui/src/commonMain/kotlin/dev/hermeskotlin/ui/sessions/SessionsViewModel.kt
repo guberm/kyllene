@@ -50,6 +50,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1688,13 +1690,23 @@ class SessionsViewModel(
                         return@collectLatest
                     }
                     _state.update { it.copy(searching = true) }
-                    val result = api.search(url, q, profile = profile)
+                    // The gateway's search covers ids and message text; titles are also matched here across the
+                    // whole stored list, so a title is found even on a gateway whose search doesn't look at them.
+                    val (result, titleHits) = coroutineScope {
+                        val hits = async { api.search(url, q, profile = profile) }
+                        val titles = async { api.searchTitles(url, q, profile = profile) }
+                        val found = hits.await()
+                        val matches = when (val titled = titles.await()) {
+                            is ApiResult.Success -> titled.value
+                            else -> emptyList()
+                        }
+                        found to matches
+                    }
                     _state.update {
                         when (result) {
-                            // The gateway looks through ids and message text; a chat's title is matched here too, among
-                            // the chats already listed (its own and the other signed-in gateways').
                             is ApiResult.Success -> it.copy(
-                                searchResults = (result.value + titleMatches(q, result.value)).distinctBy { row -> row.id },
+                                searchResults = (result.value + titleHits + titleMatches(q, result.value + titleHits))
+                                    .distinctBy { row -> row.id },
                                 searchedFor = q,
                                 searching = false,
                             )
